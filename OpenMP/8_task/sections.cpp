@@ -12,6 +12,10 @@
 
 #include <omp.h>
 
+#ifdef TASK8_PROFILE
+#include "include/consumer_profile.hpp"
+#endif
+
 struct PairBuffer {
     std::vector<int> first;
     std::vector<int> second;
@@ -19,6 +23,9 @@ struct PairBuffer {
     std::condition_variable cv;
     bool ready = false;
     bool done = false;
+#ifdef TASK8_PROFILE
+    ConsumerProfile profile;
+#endif
 };
 
 void publish_pair(PairBuffer& pb, std::vector<int> v1, std::vector<int> v2) {
@@ -35,7 +42,13 @@ void publish_pair(PairBuffer& pb, std::vector<int> v1, std::vector<int> v2) {
 
 bool take_pair(PairBuffer& pb, std::vector<int>& v1, std::vector<int>& v2) {
     std::unique_lock<std::mutex> lock(pb.mutex);
+#ifdef TASK8_PROFILE
+    const auto wait_start = ProfileClock::now();
+#endif
     pb.cv.wait(lock, [&] { return pb.ready || pb.done; });
+#ifdef TASK8_PROFILE
+    pb.profile.wait_seconds += profile_elapsed(wait_start);
+#endif
 
     if (!pb.ready) {
         return false;
@@ -73,9 +86,22 @@ std::exception_ptr read_pairs(std::istream& input, PairBuffer& pb) {
 
 void process_pair(std::ostream& output, PairBuffer& pb) {
     std::vector<int> first, second;
+#ifdef TASK8_PROFILE
+    const auto loop_start = ProfileClock::now();
+#endif
     while (take_pair(pb, first, second)) {
-        output << scalar_product_single_thread(first, second) << "\n";
+#ifdef TASK8_PROFILE
+        const auto compute_start = ProfileClock::now();
+#endif
+        const auto result = scalar_product_single_thread(first, second);
+#ifdef TASK8_PROFILE
+        pb.profile.compute_seconds += profile_elapsed(compute_start);
+#endif
+        output << result << '\n';
     }
+#ifdef TASK8_PROFILE
+    pb.profile.print(profile_elapsed(loop_start));
+#endif
 }
 
 void run_sections(std::istream& input, std::ostream& output) {
