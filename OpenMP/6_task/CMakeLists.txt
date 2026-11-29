@@ -21,6 +21,6 @@ else()
     set(bench_target task6_bench)
 endif()
 
-add_executable(${bench_target} main.cpp)
+add_executable(${bench_target} main.cpp performance.cpp)
 target_include_directories(${bench_target} PRIVATE include)
 target_link_libraries(${bench_target} PRIVATE OpenMP::OpenMP_CXX)

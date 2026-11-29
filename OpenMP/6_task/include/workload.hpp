@@ -4,10 +4,13 @@
 #include <cstddef>
 #include <vector>
 
-inline std::vector<int> make_workload(std::size_t n) {
-    std::vector<int> steps(n, 16);
-    for (std::size_t i = n - n / 4; i < n; ++i) {
-        steps[i] = 256;
+inline std::vector<int> make_workload(std::size_t n, int light_steps = 16,
+                                      int heavy_steps = 256, unsigned heavy_percent = 25) {
+    std::vector<int> steps(n, light_steps);
+    const std::size_t heavy_count = (n / 100) * heavy_percent +
+                                    (n % 100) * heavy_percent / 100;
+    for (std::size_t i = n - heavy_count; i < n; ++i) {
+        steps[i] = heavy_steps;
     }
     return steps;
 }
