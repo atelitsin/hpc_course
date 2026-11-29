@@ -9,7 +9,8 @@ from matplotlib.ticker import MaxNLocator
 
 
 STYLES = {"seq": ("#555555", "s"), "critical": ("#ba501b", "o"),
-          "reduction": ("#007398", "^")}
+          "reduction": ("#007398", "^"), "atomic": ("#21834f", "D"),
+          "lock": ("#8053a1", "v")}
 
 
 def draw_curve(ax, frame, x, variant, metric):
@@ -38,7 +39,8 @@ def save(fig, output, name):
     plt.close(fig)
 
 
-def plot_scaling(summary, output, fixed_threads, cores, title, size_label="Число элементов, n"):
+def plot_scaling(summary, output, fixed_threads, cores, title, size_label="Число элементов, n",
+                 *, log_thread_speedup=False):
     parallel = summary[summary["variant"] != "seq"]
     seq = summary[summary["variant"] == "seq"]
     counts = sorted(parallel["threads"].unique())
@@ -57,8 +59,9 @@ def plot_scaling(summary, output, fixed_threads, cores, title, size_label="Чи�
         for variant, group in subset.groupby("variant"):
             draw_curve(time, group, "threads", variant, "time")
             draw_curve(speed, group, "threads", variant, "speedup")
-        speed.plot(counts, counts, "--", color="#595959", label="Идеальное S = p")
-        speed.axhline(1, color="gray", ls=":")
+        if not log_thread_speedup:
+            speed.plot(counts, counts, "--", color="#595959", label="Идеальное S = p")
+        speed.axhline(1, color="gray", ls=":", label="S = 1" if log_thread_speedup else None)
         time.set_title(f"n = {n:,}".replace(",", " "))
         for ax, label in ((time, "Время, мкс"), (speed, "Ускорение S")):
             style_axes(ax, label)
@@ -67,9 +70,10 @@ def plot_scaling(summary, output, fixed_threads, cores, title, size_label="Чи�
                 ax.axvspan(cores, counts[-1] + 0.3, color="#87919b", alpha=0.11)
                 ax.axvline(cores, color="#69737b", lw=0.8)
             ax.xaxis.set_major_locator(MaxNLocator(integer=True, nbins=7))
-        speed.set_yscale("linear")
-        speed.set_ylim(0, max(counts[-1], subset["speedup"].max()) * 1.05)
-        if column == 0 and counts[-1] > 2:
+        if not log_thread_speedup:
+            speed.set_yscale("linear")
+            speed.set_ylim(0, max(counts[-1], subset["speedup"].max()) * 1.05)
+        if not log_thread_speedup and column == 0 and counts[-1] > 2:
             zoom = speed.inset_axes([0.49, 0.09, 0.47, 0.34])
             for variant, group in subset.groupby("variant"):
                 draw_curve(zoom, group, "threads", variant, "speedup")
