@@ -1,6 +1,6 @@
-#include <iostream>
-#include <omp.h>
+#pragma once
 
+#include <cstddef>
 
 template <typename F>
 double integrate_single_thread(F func, double a, double b, std::size_t n) {
@@ -12,7 +12,6 @@ double integrate_single_thread(F func, double a, double b, std::size_t n) {
     }
     return sum * h;
 }
-
 
 template <typename F>
 double integrate_multi_thread(F func, double a, double b, std::size_t n) {
@@ -26,14 +25,4 @@ double integrate_multi_thread(F func, double a, double b, std::size_t n) {
     return sum * h;
 }
 
-
-double f(double x) {
-    return 2 * x * x;
-}
-
-
-int main() {
-    std::cout << integrate_single_thread(f, 0, 5, 10000) << std::endl;
-
-    std::cout << integrate_multi_thread(f, 0, 5, 10000);
-}
+inline double f(double x) { return 2 * x * x; }

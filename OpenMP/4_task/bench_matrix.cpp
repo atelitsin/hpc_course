@@ -1,89 +1,5 @@
-// Бенчмарк: максимум среди минимумов строк матрицы N x N (плоский массив).
-// Подключает matrix_minmax.hpp обычным #include (файл лежит рядом).
-// В stdout уходит только CSV, диагностика и ошибки идут в stderr.
-//
-// Сборка:  g++-16 -fopenmp -O2 -Wall -Wextra bench_matrix.cpp -o bench_matrix
-// Запуск:  ./bench_matrix [N1,N2,...] [reps] [max_threads] > bench_matrix.csv
-//   N1,N2,...    сторона квадратной матрицы    (по умолчанию 100,300,1000,3000,10000)
-//   reps         число замеров на точку        (по умолчанию 10)
-//   max_threads  максимум потоков              (по умолчанию omp_get_max_threads())
-//
-// Память: непрерывный буфер N x N из int, при N = 10000 около 400 МБ.
-
-#include <algorithm>
-#include <chrono>
-#include <cstddef>
-#include <cstdlib>
-#include <iostream>
-#include <limits>
-#include <omp.h>
-#include <random>
-#include <vector>
-
+#include "benchmark.hpp"
 #include "matrix_minmax.hpp"
-
-#ifndef _OPENMP
-#error "Соберите с флагом -fopenmp, иначе параллельная версия будет работать последовательно"
-#endif
-
-double now_seconds() {
-    using clock = std::chrono::steady_clock;
-    return std::chrono::duration<double>(clock::now().time_since_epoch()).count();
-}
-
-std::vector<int> generate_matrix(std::size_t rows, std::size_t columns, int min_val, int max_val,
-                                 unsigned seed) {
-    std::mt19937 gen(seed);
-    std::uniform_int_distribution<int> distrib(min_val, max_val);
-
-    std::vector<int> matrix(rows * columns);
-    for (int &x : matrix) {
-        x = distrib(gen);
-    }
-    return matrix;
-}
-
-int reference_max_of_mins(const int *matrix, std::size_t rows, std::size_t columns) {
-    int best = std::numeric_limits<int>::lowest();
-    for (std::size_t i = 0; i < rows; ++i) {
-        const int *row = matrix + i * columns;
-        best = std::max(best, *std::min_element(row, row + columns));
-    }
-    return best;
-}
-
-template <typename Run>
-bool bench(const char *variant, Run run, std::size_t n, int threads, int reps, int ref) {
-    omp_set_num_threads(threads);
-
-    run();
-
-    for (int rep = 1; rep <= reps; rep++) {
-        double start = now_seconds();
-        int result = run();
-        double end = now_seconds();
-
-        if (result != ref) {
-            std::cerr << "ОШИБКА: " << variant << ", N=" << n << ", потоков " << threads
-                      << ": получили " << result << ", ожидали " << ref << '\n';
-            return false;
-        }
-        std::cout << variant << "," << n << "," << threads << "," << rep << "," << (end - start)
-                  << "\n";
-    }
-    return true;
-}
-
-std::vector<std::size_t> parse_sizes(const char *s) {
-    std::vector<std::size_t> sizes;
-    char *end = nullptr;
-    while (*s) {
-        sizes.push_back(std::strtoull(s, &end, 10));
-        if (end == s) break;
-        s = (*end == ',') ? end + 1 : end;
-    }
-    return sizes;
-}
 
 int main(int argc, char *argv[]) {
     std::vector<std::size_t> sizes = (argc > 1)
@@ -104,9 +20,10 @@ int main(int argc, char *argv[]) {
     std::cerr << "reps=" << reps << ", max_threads=" << max_threads
               << ", размеров: " << sizes.size() << std::endl;
 
-    std::cout.precision(9);
+    omp_set_dynamic(0);
+    std::cout.precision(12);
     std::cout << std::fixed;
-    std::cout << "variant,n,threads,rep,seconds\n";
+    std::cout << "variant,n,threads,rep,seconds,calls\n";
 
     try {
         for (std::size_t n : sizes) {
