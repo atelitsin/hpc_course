@@ -22,3 +22,4 @@ add_subdirectory(6_task)
 add_subdirectory(7_task)
 
 add_subdirectory(8_task)
+add_subdirectory(9_task)
