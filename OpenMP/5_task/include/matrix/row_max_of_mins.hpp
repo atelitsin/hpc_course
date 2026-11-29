@@ -13,9 +13,9 @@ typename M::value_type row_max_of_mins_seq(const M& m) {
     T result = std::numeric_limits<T>::lowest();
 
     for (std::size_t i = 0; i < m.nrows(); ++i) {
-        T rmin = std::numeric_limits<T>::max();
         const T* row = m.row_data(i);
         const std::size_t sz = m.row_size(i);
+        T rmin = sz < m.ncols() ? T{} : std::numeric_limits<T>::max(); // неявные нули тоже надо проверять
         for (std::size_t k = 0; k < sz; ++k) {
             rmin = std::min(rmin, row[k]);
         }
@@ -31,9 +31,9 @@ typename M::value_type row_max_of_mins_omp(const M& m) {
 
 #pragma omp parallel for schedule(runtime) reduction(max : result)
     for (std::size_t i = 0; i < m.nrows(); ++i) {
-        T rmin = std::numeric_limits<T>::max();
         const T* row = m.row_data(i);
         const std::size_t sz = m.row_size(i);
+        T rmin = sz < m.ncols() ? T{} : std::numeric_limits<T>::max(); // неявные нули
         for (std::size_t k = 0; k < sz; ++k) {
             rmin = std::min(rmin, row[k]);
         }
