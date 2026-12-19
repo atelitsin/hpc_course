@@ -1,4 +1,4 @@
-"""Measure the consumer's waiting and computation without changing task8."""
+"""Measure reading, synchronization and computation in task8_profile."""
 
 import argparse
 import csv
@@ -31,22 +31,28 @@ def main():
             )
             if result.stdout != expected or expected.count(b"\n") != FIXED_PAIRS:
                 raise RuntimeError(f"Результаты не совпали: {path.name}")
-            wait, compute, total = map(float, result.stderr.strip().split(b","))
-            if not 0 < wait + compute <= total:
+            read, reader_wait, reader_total, wait, compute, total = map(
+                float, result.stderr.strip().split(b",")
+            )
+            if not (0 < read + reader_wait <= reader_total and 0 < wait + compute <= total):
                 raise RuntimeError(f"Некорректные таймеры: {path.name}")
             rows.append((length, FIXED_PAIRS, repeat, wait, compute, total,
-                         100 * wait / total, 100 * compute / total))
+                         100 * wait / total, 100 * compute / total, read,
+                         reader_wait, reader_total, 100 * read / reader_total))
         samples = rows[-REPEATS:]
-        print(f"{length}: ожидание {median(row[6] for row in samples):.2f}%, "
-              f"вычисление {median(row[7] for row in samples):.2f}%", flush=True)
+        print(f"{length}: чтение {median(row[8] for row in samples) * 1000:.3f} мс, "
+              f"вычисление {median(row[4] for row in samples) * 1000:.3f} мс, "
+              f"ожидание данных {median(row[6] for row in samples):.2f}%",
+              flush=True)
 
     output = TASK_DIR / "results" / "consumer_profile.csv"
     output.parent.mkdir(exist_ok=True)
     with output.open("w", newline="") as stream:
         writer = csv.writer(stream)
-        writer.writerow(("vector_length", "pair_count", "repeat", "cv_wait_s",
-                         "dot_product_s", "consumer_loop_s", "cv_wait_percent",
-                         "dot_product_percent"))
+        writer.writerow(("vector_length", "pair_count", "repeat", "consumer_wait_s",
+                         "dot_product_s", "consumer_loop_s", "consumer_wait_percent",
+                         "dot_product_percent", "read_parse_s", "reader_wait_s",
+                         "reader_loop_s", "read_parse_percent"))
         writer.writerows(rows)
     print(output)
 

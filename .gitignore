@@ -74,3 +74,12 @@ __pycache__/
 
 # Tasks PDF
 *.pdf
+
+# TeX Files
+*.aux
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# MacOS
+.DS_Store

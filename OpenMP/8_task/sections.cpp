@@ -1,132 +1,76 @@
 #include "include/sections.hpp"
 
-#include <condition_variable>
-#include <exception>
-#include <iostream>
-#include <mutex>
-#include <utility>
-#include <vector>
-
-#include "../2_task/include/scalar_product.hpp"
-#include "include/read_pair.hpp"
-
 #include <omp.h>
 
-#ifdef TASK8_PROFILE
-#include "include/consumer_profile.hpp"
-#endif
+#include <atomic>
+#include <exception>
+#include <iostream>
+#include <stdexcept>
+#include <vector>
 
-struct PairBuffer {
-    std::vector<int> first;
-    std::vector<int> second;
-    std::mutex mutex;
-    std::condition_variable cv;
-    bool ready = false;
-    bool done = false;
-#ifdef TASK8_PROFILE
-    ConsumerProfile profile;
-#endif
-};
+#include "include/pair_operation.hpp"
+#include "include/read_pair.hpp"
 
-void publish_pair(PairBuffer& pb, std::vector<int> v1, std::vector<int> v2) {
-    std::unique_lock<std::mutex> lock(pb.mutex);
-    pb.cv.wait(lock, [&] { return !pb.ready; });
+void run_sections(std::istream& input, std::ostream& output, int exp_terms) {
+    std::vector<int> vec1;
+    std::vector<int> vec2;
 
-    pb.first = std::move(v1);
-    pb.second = std::move(v2);
-    pb.ready = true;
+    std::atomic<int> vectors_read = 0;
+    std::atomic<int> vectors_processed = 0;
+    std::atomic<bool> reading_is_done = false;
+    std::exception_ptr read_error;
+    bool has_two_threads = false;
 
-    lock.unlock();
-    pb.cv.notify_one();
-}
-
-bool take_pair(PairBuffer& pb, std::vector<int>& v1, std::vector<int>& v2) {
-    std::unique_lock<std::mutex> lock(pb.mutex);
-#ifdef TASK8_PROFILE
-    const auto wait_start = ProfileClock::now();
-#endif
-    pb.cv.wait(lock, [&] { return pb.ready || pb.done; });
-#ifdef TASK8_PROFILE
-    pb.profile.wait_seconds += profile_elapsed(wait_start);
-#endif
-
-    if (!pb.ready) {
-        return false;
-    }
-    v1 = std::move(pb.first);
-    v2 = std::move(pb.second);
-    pb.ready = false;
-    lock.unlock();
-    pb.cv.notify_one();
-    return true;
-}
-
-void finish_reading(PairBuffer& pb) {
-    {
-        std::lock_guard<std::mutex> lock(pb.mutex);
-        pb.done = true;
-    }
-    pb.cv.notify_one();
-}
-
-std::exception_ptr read_pairs(std::istream& input, PairBuffer& pb) {
-    std::exception_ptr error;
-    try {
-        std::vector<int> first, second;
-        while (read_pair(input, first, second)) {
-            publish_pair(pb, std::move(first), std::move(second));
-        }
-    } catch (...) {
-        error = std::current_exception();
-    }
-
-    finish_reading(pb);
-    return error;
-}
-
-void process_pair(std::ostream& output, PairBuffer& pb) {
-    std::vector<int> first, second;
-#ifdef TASK8_PROFILE
-    const auto loop_start = ProfileClock::now();
-#endif
-    while (take_pair(pb, first, second)) {
-#ifdef TASK8_PROFILE
-        const auto compute_start = ProfileClock::now();
-#endif
-        const auto result = scalar_product_single_thread(first, second);
-#ifdef TASK8_PROFILE
-        pb.profile.compute_seconds += profile_elapsed(compute_start);
-#endif
-        output << result << '\n';
-    }
-#ifdef TASK8_PROFILE
-    pb.profile.print(profile_elapsed(loop_start));
-#endif
-}
-
-void run_sections(std::istream& input, std::ostream& output) {
-    PairBuffer pb;
-    std::exception_ptr error;
-    int team_size = 0;
 #pragma omp parallel num_threads(2)
     {
 #pragma omp single
-        { team_size = omp_get_num_threads(); }
+        {
+            has_two_threads = omp_get_num_threads() == 2;
+        }
 
-        if (team_size == 2) {
+        if (has_two_threads) {
 #pragma omp sections
             {
 #pragma omp section
-                { error = read_pairs(input, pb); }
+                {
+                    std::vector<int> next_vec1;
+                    std::vector<int> next_vec2;
+                    try {
+                        while (read_pair(input, next_vec1, next_vec2)) {
+                            while (vectors_processed.load() != vectors_read.load()) {
+                            }
+                            vec1.swap(next_vec1);
+                            vec2.swap(next_vec2);
+                            ++vectors_read;
+                        }
+                    } catch (...) {
+                        read_error = std::current_exception();
+                    }
+                    reading_is_done.store(true);
+                }
 #pragma omp section
-                { process_pair(output, pb); }
+                {
+                    while (true) {
+                        const bool done = reading_is_done.load();
+                        if (vectors_processed.load() == vectors_read.load()) {
+                            if (done) {
+                                break;
+                            }
+                            continue;
+                        }
+
+                        write_pair_result(output, vec1, vec2, exp_terms);
+                        ++vectors_processed;
+                    }
+                }
             }
         }
     }
-    if (team_size != 2) {
+
+    if (!has_two_threads) {
         throw std::runtime_error("Для OpenMP sections нужны два потока");
     }
-    if (error) {
-        std::rethrow_exception(error);
+    if (read_error) {
+        std::rethrow_exception(read_error);
     }
 }
