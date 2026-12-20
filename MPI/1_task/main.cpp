@@ -1,6 +1,7 @@
 #include <mpi.h>
 
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <limits>
 #include <numeric>
@@ -8,25 +9,37 @@
 #include <string>
 #include <vector>
 
-static int parse_length(int argc, char** argv) {
-    if (argc == 1) {
-        return 6;
-    }
-    if (argc != 2) {
-        return 0;
-    }
-
+static int parse_nonnegative(const std::string& argument) {
     try {
-        const std::string argument = argv[1];
         std::size_t parsed = 0;
-        const int length = std::stoi(argument, &parsed);
-        if (parsed == argument.size() && length > 0) {
-            return length;
+        const int value = std::stoi(argument, &parsed);
+        if (parsed == argument.size() && value >= 0) {
+            return value;
         }
     } catch (const std::logic_error&) {
-        return 0;
+        return -1;
     }
-    return 0;
+    return -1;
+}
+
+static double find_max(const std::vector<int>& values, int length, int exp_terms) {
+    if (exp_terms == 0) {
+        return values.empty() ? std::numeric_limits<int>::min() : *std::max_element(values.begin(), values.end());
+    }
+
+    double best = -std::numeric_limits<double>::infinity();
+    const double scale = 1.0 / length;
+    const double shift_step = 0.5 / exp_terms;
+    for (const int value : values) {
+        const double x = value * scale + 0.5;
+        double score = 0.0;
+        for (int k = 0; k < exp_terms; ++k) {
+            const double shifted = x + k * shift_step;
+            score += std::exp(-shifted * shifted);
+        }
+        best = std::max(best, score);
+    }
+    return best;
 }
 
 std::vector<int> make_counts(const int length, const int size) {
@@ -55,10 +68,11 @@ int main(int argc, char** argv) {
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
 
-    const int length = parse_length(argc, argv);
-    if (length == 0) {
+    const int length = argc > 1 ? parse_nonnegative(argv[1]) : 6;
+    const int exp_terms = argc > 2 ? parse_nonnegative(argv[2]) : 0;
+    if (argc > 3 || length <= 0 || exp_terms < 0) {
         if (rank == 0) {
-            std::cerr << "Usage: task1 [positive vector size]\n";
+            std::cerr << "Usage: task1 [positive vector size [exp calls per element]]\n";
         }
         MPI_Finalize();
         return 1;
@@ -84,10 +98,16 @@ int main(int argc, char** argv) {
     MPI_Scatterv(values.data(), counts.data(), displacements.data(), MPI_INT, local.data(), local_count, MPI_INT, 0,
                  MPI_COMM_WORLD);
 
-    const int local_max =
-        local.empty() ? std::numeric_limits<int>::min() : *std::max_element(local.begin(), local.end());
-    int global_max = std::numeric_limits<int>::min();
-    MPI_Reduce(&local_max, &global_max, 1, MPI_INT, MPI_MAX, 0, MPI_COMM_WORLD);
+    const double local_max = find_max(local, length, exp_terms);
+    double global_max = 0.0;
+    if (exp_terms == 0) {
+        const int local_int_max = static_cast<int>(local_max);
+        int global_int_max = 0;
+        MPI_Reduce(&local_int_max, &global_int_max, 1, MPI_INT, MPI_MAX, 0, MPI_COMM_WORLD);
+        global_max = global_int_max;
+    } else {
+        MPI_Reduce(&local_max, &global_max, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+    }
 
     const double elapsed = MPI_Wtime() - start;
     double max_elapsed = 0.0;
@@ -96,7 +116,7 @@ int main(int argc, char** argv) {
     int exit_code = 0;
     if (rank == 0) {
         const double seq_start = MPI_Wtime();
-        const int seq_max = *std::max_element(values.begin(), values.end());
+        const double seq_max = find_max(values, length, exp_terms);
         const double seq_elapsed = MPI_Wtime() - seq_start;
 
         std::cout << "Global max: " << global_max << '\n';
