@@ -74,6 +74,9 @@ int main(int argc, char** argv) {
         displacements = make_displacements(counts);
     }
 
+    MPI_Barrier(MPI_COMM_WORLD);
+    const double start = MPI_Wtime();
+
     int local_count = 0;
     MPI_Scatter(counts.data(), 1, MPI_INT, &local_count, 1, MPI_INT, 0, MPI_COMM_WORLD);
 
@@ -86,12 +89,23 @@ int main(int argc, char** argv) {
     int global_max = std::numeric_limits<int>::min();
     MPI_Reduce(&local_max, &global_max, 1, MPI_INT, MPI_MAX, 0, MPI_COMM_WORLD);
 
+    const double elapsed = MPI_Wtime() - start;
+    double max_elapsed = 0.0;
+    MPI_Reduce(&elapsed, &max_elapsed, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+
     if (rank == 0) {
-        std::cout << global_max << '\n';
+        std::cout << "Global max: " << global_max << '\n';
+        std::cout << "MPI time: " << max_elapsed << " s\n";
     }
+
+    char node[MPI_MAX_PROCESSOR_NAME];
+    int node_length;
+    MPI_Get_processor_name(node, &node_length);
+    std::cout << "Rank " << rank << " on " << node << ": " << local_count << " elements";
     if (!local.empty()) {
-        std::cout << "Rank: " << rank << " Local max: " << local_max << "\n";
+        std::cout << ", local max " << local_max;
     }
+    std::cout << '\n';
 
     MPI_Finalize();
     return 0;
