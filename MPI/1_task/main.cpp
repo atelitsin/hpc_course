@@ -93,9 +93,22 @@ int main(int argc, char** argv) {
     double max_elapsed = 0.0;
     MPI_Reduce(&elapsed, &max_elapsed, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
 
+    int exit_code = 0;
     if (rank == 0) {
+        const double seq_start = MPI_Wtime();
+        const int seq_max = *std::max_element(values.begin(), values.end());
+        const double seq_elapsed = MPI_Wtime() - seq_start;
+
         std::cout << "Global max: " << global_max << '\n';
+        std::cout << "Sequential time: " << seq_elapsed << " s\n";
         std::cout << "MPI time: " << max_elapsed << " s\n";
+        if (max_elapsed > 0.0) {
+            std::cout << "Speedup: " << seq_elapsed / max_elapsed << "x\n";
+        }
+        if (seq_max != global_max) {
+            std::cerr << "Sequential maximum differs from MPI maximum\n";
+            exit_code = 1;
+        }
     }
 
     char node[MPI_MAX_PROCESSOR_NAME];
@@ -108,5 +121,5 @@ int main(int argc, char** argv) {
     std::cout << '\n';
 
     MPI_Finalize();
-    return 0;
+    return exit_code;
 }
